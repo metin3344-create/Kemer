@@ -21,10 +21,16 @@ button{font:inherit;color:#fff;background:#2b3038;border:1px solid #59616e;borde
 #ov button,#st{font-weight:800}
 #ov button{display:block;width:100%;padding:12px;margin-top:8px}
 #go{background:#1f8f5f}
+.c,#cv{z-index:1}
+#st{background:radial-gradient(circle at 35% 30%,#ff6a55,#a3160c);border:3px solid #c9ced6;border-radius:30px;box-shadow:0 3px 8px #000a;font-size:12px}
+#sh{background:linear-gradient(#23252b,#0c0d10)!important;border:2px solid #8b929c;box-shadow:0 4px 10px #000a}
+#sh button{background:radial-gradient(circle at 35% 30%,#59616d,#171a1f);border-radius:50%;border:2px solid #9aa2ad}
+#sh button.on{background:radial-gradient(circle at 35% 30%,#ffd86b,#b97a00)!important}
+.ped{background:repeating-linear-gradient(#8d949e 0 3px,#3a3f47 3px 11px)!important;box-shadow:inset 0 0 10px #000,0 4px 8px #000a}
 </style>
 </head>
 <body>
-<div id="pano" style="position:absolute;left:0;top:0;width:100%;background:#333"></div>
+<div id="pano" style="position:absolute;left:0;top:0;width:100%;background:#333;z-index:0"></div>
 <canvas id="cv" style="pointer-events:none"></canvas>
 <div class="c ped" id="pc"><i></i><span>DEBRİYAJ</span></div>
 <div class="c ped" id="pb"><i></i><span>FREN</span></div>
@@ -65,7 +71,7 @@ function layout(){
     L={dash:H*.43,wx:R+12,wy:cy-R-10,R,gx:W/2,gy:H*.52,gr:Math.min(W*.14,H*.06)};
     ['pc','pb','pg'].forEach((id,i)=>place(id,[8+i*(pw+8),cy,pw,ph]));
     place('sh',[W-sw-8,cy-sh-10,sw,sh]);
-    place('st',[6,8,104,44]);$('st').style.fontSize='11px';
+    place('st',[6,L.dash+12,76,58]);
   }
   $('pano').style.height=L.dash+'px';
   place('wh',[L.wx-L.R,L.wy-L.R,L.R*2,Math.min(L.R*2,H-(L.wy-L.R))]);
@@ -207,30 +213,55 @@ function step(dt){
 function poly(c,p){g.fillStyle=c;g.beginPath();g.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.fill()}
 function disc(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
 function text(t,x,y,s,c='#fff'){g.fillStyle=c;g.font='700 '+s+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y)}
+const grad=(x0,y0,x1,y1,...c)=>{const q=g.createLinearGradient(x0,y0,x1,y1);c.forEach((v,i)=>q.addColorStop(i/(c.length-1),v));return q};
 function gauge(x,y,r,val,max,label,big,red){
-  disc(x,y,r+3,'#777f8a');disc(x,y,r,'#0c0f14');
+  disc(x,y,r+4,grad(x,y-r,x,y+r,'#f2f4f7','#4b515b','#aab1bb'));disc(x,y,r,'#07090d');
   const a=v=>Math.PI*.75+v/max*Math.PI*1.5;
   if(red){g.strokeStyle='#e33';g.lineWidth=r*.1;g.beginPath();g.arc(x,y,r*.88,a(red),a(max));g.stroke()}
-  g.strokeStyle='#cfd6df';g.lineWidth=2;
-  for(let i=0;i<=8;i++){const t=a(max*i/8);g.beginPath();g.moveTo(x+Math.cos(t)*r*.76,y+Math.sin(t)*r*.76);g.lineTo(x+Math.cos(t)*r*.93,y+Math.sin(t)*r*.93);g.stroke()}
-  const t=a(Math.min(max,val));g.strokeStyle='#ff7a1a';g.lineWidth=3;g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(t)*r*.8,y+Math.sin(t)*r*.8);g.stroke();
-  disc(x,y,r*.1,'#ddd');text(big,x,y+r*.42,r*.32);text(label,x,y+r*.72,r*.19,'#9aa4b0');
+  for(let i=0;i<=40;i++){const t=a(max*i/40),m=i%5===0;g.strokeStyle=m?'#eef2f7':'#6b7482';g.lineWidth=m?2:1;g.beginPath();g.moveTo(x+Math.cos(t)*r*(m?.74:.84),y+Math.sin(t)*r*(m?.74:.84));g.lineTo(x+Math.cos(t)*r*.93,y+Math.sin(t)*r*.93);g.stroke()}
+  const t=a(Math.min(max,val));g.strokeStyle='#ff5a1f';g.lineWidth=3;g.beginPath();g.moveTo(x-Math.cos(t)*r*.15,y-Math.sin(t)*r*.15);g.lineTo(x+Math.cos(t)*r*.82,y+Math.sin(t)*r*.82);g.stroke();
+  disc(x,y,r*.13,'#c9ced6');text(big,x,y+r*.42,r*.32);text(label,x,y+r*.72,r*.19,'#9aa4b0');
 }
 function cockpit(){
-  const V=L.dash;
-  g.fillStyle='#22262e';g.fillRect(0,V,W,H-V);
-  g.fillStyle='#4a515d';g.fillRect(0,V,W,3);
+  const V=L.dash,B=V-18; // alttaki şerit Google yazıları için açık kalır
+  // kaput
+  const hh=Math.min(H*.075,58);
+  g.fillStyle=grad(0,B-hh,0,B,'#e0424a','#a51620','#4d070c');
+  g.beginPath();g.moveTo(W*.04,B);g.bezierCurveTo(W*.2,B-hh*.75,W*.32,B-hh,W*.5,B-hh);g.bezierCurveTo(W*.68,B-hh,W*.8,B-hh*.75,W*.96,B);g.fill();
+  g.lineWidth=2;for(const s of[-1,1]){g.strokeStyle='#ff9aa055';g.beginPath();g.moveTo(W/2+s*W*.14,B-hh*.93);g.quadraticCurveTo(W/2+s*W*.2,B-hh*.5,W/2+s*W*.3,B);g.stroke()}
+  g.fillStyle='#ffffff22';g.beginPath();g.ellipse(W*.5,B-hh*.7,W*.11,hh*.14,0,0,7);g.fill();
+  // silecekler
+  g.strokeStyle='#0b0b0d';g.lineWidth=4;for(const x of[.14,.54]){g.beginPath();g.moveTo(W*x,B);g.lineTo(W*(x+.27),B-7);g.stroke()}
+  // tavan ve direkler
+  const trim=grad(0,0,0,H*.06,'#08090b','#2a2d33');
+  poly(trim,[0,0,W,0,W,H*.028,W*.88,H*.045,W*.12,H*.045,0,H*.028]);
+  poly(grad(0,0,W*.06,0,'#07080a','#2e3239'),[0,0,W*.07,H*.04,W*.022,B,0,B]);
+  poly(grad(W,0,W*.94,0,'#07080a','#2e3239'),[W,0,W*.93,H*.04,W*.978,B,W,B]);
+  // dikiz aynası
+  const mw=Math.min(W*.26,150),mx=W/2-mw/2,my=H*.03;
+  g.fillStyle='#0a0a0c';g.fillRect(W/2-3,0,6,my);g.beginPath();g.roundRect?g.roundRect(mx-4,my-4,mw+8,36,12):g.rect(mx-4,my-4,mw+8,36);g.fill();
+  g.fillStyle=grad(0,my,0,my+28,'#a8c4d8','#4d6270');g.fillRect(mx+2,my,mw-4,28);
+  poly('#3f454d',[W/2-mw*.1,my+10,W/2+mw*.1,my+10,W/2+mw*.38,my+28,W/2-mw*.38,my+28]);
+  // torpido
+  g.fillStyle=grad(0,V,0,H,'#3a3e46','#1c1f25','#0d0f13');g.fillRect(0,V,W,H-V);
+  g.fillStyle=grad(0,V,0,V+10,'#6a717d','#24272e');g.fillRect(0,V,W,9);
+  g.setLineDash([5,4]);g.strokeStyle='#b9a27a88';g.lineWidth=1;g.beginPath();g.moveTo(0,V+13);g.lineTo(W,V+13);g.stroke();g.setLineDash([]);
+  // havalandırma
   const r=L.gr,kmh=Math.abs(car.v*3.6);
+  for(const x of[L.gx-r*2.9,L.gx+r*2.9]){if(W<=H)break;disc(x,V+30,15,'#8d949e');disc(x,V+30,12,'#0b0d10');g.strokeStyle='#59616d';g.lineWidth=2;for(let k=-6;k<=6;k+=4){g.beginPath();g.moveTo(x-9,V+30+k);g.lineTo(x+9,V+30+k);g.stroke()}}
+  // gösterge paneli
+  g.fillStyle='#0b0d11';g.beginPath();g.ellipse(L.gx,L.gy,r*2.35,r*1.3,0,0,7);g.fill();g.strokeStyle='#555c67';g.lineWidth=3;g.stroke();
   gauge(L.gx-r*1.1,L.gy,r,car.rpm/1000,8,'x1000 d/dk',(car.rpm/1000).toFixed(1),6.3);
   gauge(L.gx+r*1.1,L.gy,r,kmh,200,'km/s',Math.round(kmh),0);
   disc(L.gx,L.gy-r*.75,r*.3,'#000');text(car.gear,L.gx,L.gy-r*.75,r*.42,'#ffc233');
-  if(!car.on)text('● STOP',L.gx,L.gy+r*1.15,13,'#ff5555');
   // direksiyon
   const R=L.R;g.save();g.translate(L.wx,L.wy);g.rotate(car.steer*2);
-  g.strokeStyle='#0b0b0d';g.lineWidth=R*.17;g.beginPath();g.arc(0,0,R*.9,0,7);g.stroke();
-  g.strokeStyle='#555c68';g.lineWidth=2;g.beginPath();g.arc(0,0,R*.9,0,7);g.stroke();
-  g.lineWidth=R*.14;g.strokeStyle='#14161a';for(const a of[0,Math.PI/2,Math.PI]){g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(a)*R*.86,Math.sin(a)*R*.86);g.stroke()}
-  disc(0,0,R*.27,'#2c313a');g.fillStyle='#ffc233';g.fillRect(-3,-R*.98,6,R*.17);
+  const ringS=(w,c,rr=R*.9)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.arc(0,0,rr,0,7);g.stroke()};
+  ringS(R*.19,'#0c0c0f');ringS(R*.11,'#25262b');ringS(2,'#5a5d66',R*.94);
+  g.setLineDash([4,5]);ringS(1,'#b9a27a',R*.83);g.setLineDash([]);
+  for(const a of[.08,Math.PI/2,Math.PI-.08]){g.strokeStyle='#17181c';g.lineWidth=R*.19;g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(a)*R*.82,Math.sin(a)*R*.82);g.stroke();g.strokeStyle='#8d949e';g.lineWidth=3;g.beginPath();g.moveTo(Math.cos(a)*R*.3,Math.sin(a)*R*.3);g.lineTo(Math.cos(a)*R*.72,Math.sin(a)*R*.72);g.stroke()}
+  disc(0,0,R*.32,grad(0,-R*.32,0,R*.32,'#4a4f59','#15171b'));disc(0,0,R*.09,'#c9ced6');
+  g.fillStyle='#ffc233';g.fillRect(-3,-R*.99,6,R*.18);
   g.restore();
 }
 function hud(){
