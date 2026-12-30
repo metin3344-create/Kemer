@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Kemer Sürüş</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px system-ui,sans-serif}
+body{position:fixed;inset:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+.c{position:absolute;box-sizing:border-box;touch-action:none}
+button{font:inherit;color:#fff;background:#2b3038;border:1px solid #59616e;border-radius:10px;touch-action:none}
+.ped{border-radius:12px;background:repeating-linear-gradient(#444b55 0 6px,#2b3038 6px 12px);border:2px solid #7b8491;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;font-weight:700;overflow:hidden}
+.ped i{position:absolute;left:0;right:0;top:0;height:0;background:#4ad39555}
+.ped span{position:relative;text-shadow:0 1px 3px #000}
+#sh{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:4px;background:#111c;border-radius:14px;padding:5px}
+#sh button{font-weight:800;font-size:18px;padding:0}
+#sh button.on{background:#e0a21a;color:#000}
+#ov{position:absolute;inset:0;background:#000d;display:flex;overflow:auto;padding:16px;touch-action:pan-y;z-index:5}
+#ov div{margin:auto;max-width:430px;line-height:1.45}
+#ov button,#st{font-weight:800}
+#ov button{display:block;width:100%;padding:12px;margin-top:8px}
+#go{background:#1f8f5f}
+</style>
+</head>
+<body>
+<div id="pano" style="position:absolute;left:0;top:0;width:100%;background:#333"></div>
+<canvas id="cv" style="pointer-events:none"></canvas>
+<div class="c ped" id="pc"><i></i><span>DEBRİYAJ</span></div>
+<div class="c ped" id="pb"><i></i><span>FREN</span></div>
+<div class="c ped" id="pg"><i></i><span>GAZ</span></div>
+<div class="c" id="sh"></div>
+<div class="c" id="wh"></div>
+<button class="c" id="st">MOTORU ÇALIŞTIR</button>
+<button class="c" id="help">?</button>
+<div id="ov"><div>
+<h2 style="margin:0 0 8px">Kemer Sürüş</h2>
+Antalya Kemer merkezde Street View ile gez.
+<p>Google Maps API anahtarın:<br><input id="key" autocomplete="off" style="box-sizing:border-box;width:100%;padding:10px;font:inherit;user-select:text;-webkit-user-select:text"></p>
+<b>Kalkış:</b> Debriyaja bas, motoru çalıştır, 1. vitese tak, gaz ver, debriyajı yavaşça bırak.<br>
+<b>Dönüş:</b> Kavşağa yaklaşınca simidi döneceğin yöne çevirip aracın burnunu o yola doğrult.
+<p id="err" style="color:#ff8a8a"></p>
+<button id="go">BAŞLA</button>
+<button id="easy">Kolay mod: AÇIK (zor stop eder)</button>
+</div></div>
+<script>
+const cv=document.getElementById('cv'),g=cv.getContext('2d'),$=i=>document.getElementById(i);
+let W,H,L,easy=true,paused=true;
+const car={v:0,z:0,head:0,rpm:0,on:false,gear:'N',steer:0,score:0};
+const ped={c:{t:0,v:0},b:{t:0,v:0},g:{t:0,v:0}};
+let msg='',msgT=0;
+const say=(m,t=2.2)=>{msg=m;msgT=t};
+
+function place(id,r){const s=$(id).style;s.left=r[0]+'px';s.top=r[1]+'px';s.width=r[2]+'px';s.height=r[3]+'px'}
+function layout(){
+  const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);
+  if(W>H){
+    const R=Math.min(H*.26,W*.14),pw=Math.min(W*.085,80),ph=Math.min(H*.36,170),sw=Math.min(W*.19,160),sh=Math.min(H*.4,160),px=W-3*pw-20;
+    L={dash:H*.54,wx:R+16,wy:H-R*.55,R,gx:(R*2+24+px-sw-8)/2,gy:H*.77,gr:Math.max(24,Math.min(H*.11,(px-sw-2*R-48)/4.6))};
+    place('pc',[px,H-ph-8,pw,ph]);place('pb',[px+pw+6,H-ph-8,pw,ph]);place('pg',[px+2*pw+12,H-ph-8,pw,ph]);
+    place('sh',[px-sw-8,H-sh-8,sw,sh]);
+    place('st',[L.gx-70,H-50,Math.min(140,px-sw-2*R-30)+20,42]);
+  }else{
+    const ph=Math.min(H*.17,150),pw=(W-32)/3,cy=H-ph-10,sh=Math.min(H*.19,165),sw=Math.min(W*.42,170),R=Math.min((W-sw-40)/2,sh/2+8);
+    L={dash:H*.43,wx:R+12,wy:cy-R-10,R,gx:W/2,gy:H*.52,gr:Math.min(W*.14,H*.06)};
+    ['pc','pb','pg'].forEach((id,i)=>place(id,[8+i*(pw+8),cy,pw,ph]));
+    place('sh',[W-sw-8,cy-sh-10,sw,sh]);
+    place('st',[6,8,104,44]);$('st').style.fontSize='11px';
+  }
+  $('pano').style.height=L.dash+'px';
+  place('wh',[L.wx-L.R,L.wy-L.R,L.R*2,Math.min(L.R*2,H-(L.wy-L.R))]);
+  place('help',[W-42,8,34,34]);
+}
+addEventListener('resize',layout);layout();
+
+
+// Pedallar
+const ptr={c:null,b:null,g:null};
+for(const [k,id] of [['c','pc'],['b','pb'],['g','pg']]){
+  const e=$(id);
+  const set=ev=>{const r=e.getBoundingClientRect();ped[k].t=Math.max(.2,Math.min(1,.25+(ev.clientY-r.top)/r.height*1.5))};
+  e.onpointerdown=ev=>{ev.preventDefault();ptr[k]=ev.pointerId;e.setPointerCapture(ev.pointerId);set(ev)};
+  e.onpointermove=ev=>{if(ptr[k]===ev.pointerId)set(ev)};
+  e.onpointerup=e.onpointercancel=e.onlostpointercapture=ev=>{if(ptr[k]===ev.pointerId){ptr[k]=null;ped[k].t=0}};
+}
+// Vites
+const gears={'1':[0,0],'3':[1,0],'5':[2,0],'N':[1,1],'2':[0,2],'4':[1,2],'R':[2,2]};
+for(const n in gears){const b=document.createElement('button');b.textContent=n;b.dataset.g=n;b.style.gridColumn=gears[n][0]+1;b.style.gridRow=gears[n][1]+1;b.onpointerdown=e=>{e.preventDefault();shift(n)};$('sh').appendChild(b)}
+function shift(n){
+  if(n===car.gear)return;
+  if(n!=='N'&&ped.c.v<.7){say('GIRRR! Önce debriyaja bas');beep(90,.3);return}
+  if(n==='R'&&car.v>1||n!=='R'&&n!=='N'&&car.v<-1){say('Önce aracı durdur');beep(90,.3);return}
+  car.gear=n;beep(240,.04);navigator.vibrate&&navigator.vibrate(20);
+}
+// Direksiyon
+let wp=null,wx0=0,ws0=0;
+$('wh').onpointerdown=e=>{e.preventDefault();wp=e.pointerId;wx0=e.clientX;ws0=car.steer;e.target.setPointerCapture(wp)};
+$('wh').onpointermove=e=>{if(e.pointerId===wp)car.steer=Math.max(-1,Math.min(1,ws0+(e.clientX-wx0)/(L.R*.9)))};
+$('wh').onpointerup=$('wh').onpointercancel=$('wh').onlostpointercapture=()=>wp=null;
+// Klavye
+const keys={};
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=1;if(k==='w'||k==='arrowup')ped.g.t=1;if(k==='s'||k==='arrowdown')ped.b.t=1;if(k==='shift')ped.c.t=1;if('12345rn'.includes(k))shift(k.toUpperCase());if(k==='e')start()});
+addEventListener('keyup',e=>{const k=e.key.toLowerCase();keys[k]=0;if(k==='w'||k==='arrowup')ped.g.t=0;if(k==='s'||k==='arrowdown')ped.b.t=0;if(k==='shift')ped.c.t=0});
+
+function start(){
+  if(car.on){car.on=false;car.rpm=0;return}
+  if(car.gear!=='N'&&ped.c.v<.7){say('Debriyaja bas ya da boşa al');return}
+  car.on=true;car.rpm=1100;audio();
+}
+$('st').onpointerdown=e=>{e.preventDefault();start()};
+$('go').onclick=()=>{audio();if(pano){$('ov').style.display='none';paused=false}else load($('key').value.trim())};
+$('help').onclick=()=>{$('ov').style.display='flex';paused=true;$('go').textContent='DEVAM'};
+$('easy').onclick=()=>{easy=!easy;$('easy').textContent=easy?'Kolay mod: AÇIK (zor stop eder)':'Kolay mod: KAPALI (gerçekçi)'};
+
+// Ses
+let ac,o1,o2,gn;
+function audio(){
+  try{
+    if(ac){ac.resume();return}
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    gn=ac.createGain();gn.gain.value=0;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=500;
+    o1=ac.createOscillator();o2=ac.createOscillator();o1.type='sawtooth';o2.type='square';
+    o1.connect(f);o2.connect(f);f.connect(gn);gn.connect(ac.destination);o1.start();o2.start();
+  }catch(e){ac=null}
+}
+function beep(hz,t){if(!ac)return;const o=ac.createOscillator(),v=ac.createGain();o.type='square';o.frequency.value=hz;v.gain.value=.08;o.connect(v);v.connect(ac.destination);o.start();o.stop(ac.currentTime+t)}
+
+// Fizik
+const KPK={1:8,2:15,3:22,4:30,5:38,R:8},FAC={1:3.2,2:2.4,3:1.8,4:1.4,5:1.1,R:3.2};
+// Street View: Kemer merkez
+const MERKEZ={lat:36.5983,lng:30.5603},SINIR=900,ADIM=10;
+let pano=null,gecerli=null,bekle=false,yol=0,uzak=0;
+function load(key){
+  if(!key){$('err').textContent='Önce API anahtarını gir.';return}
+  try{localStorage.setItem('gkey',key)}catch(e){}
+  $('err').textContent='Yükleniyor…';
+  const sc=document.createElement('script');
+  sc.src='https://maps.googleapis.com/maps/api/js?callback=hazir&loading=async&key='+encodeURIComponent(key);
+  sc.onerror=()=>{$('err').textContent='Google Haritalar yüklenemedi. İnterneti kontrol et.';sc.remove()};
+  document.head.appendChild(sc);
+}
+window.gm_authFailure=()=>{paused=true;$('ov').style.display='flex';$('err').textContent='Anahtar reddedildi. Maps JavaScript API açık mı, faturalandırma ve adres kısıtlaması doğru mu kontrol et, sonra sayfayı yenile.'};
+window.hazir=async()=>{
+  try{
+    const sv=new google.maps.StreetViewService();
+    const {data}=await sv.getPanorama({location:MERKEZ,radius:300,preference:'nearest',sources:['outdoor','google']});
+    pano=new google.maps.StreetViewPanorama($('pano'),{pano:data.location.pano,disableDefaultUI:true,linksControl:false,clickToGo:false,showRoadLabels:true,motionTracking:false,motionTrackingControl:false,scrollwheel:false});
+    gecerli=data.location.pano;
+    pano.addListener('links_changed',()=>{const l=pano.getLinks();if(l&&l.length&&!yol){car.head=l[0].heading;yol=.01;bak()}});
+    pano.addListener('position_changed',()=>{
+      const p=pano.getPosition();if(!p)return;
+      const d=Math.hypot((p.lat()-MERKEZ.lat)*111320,(p.lng()-MERKEZ.lng)*111320*Math.cos(MERKEZ.lat*Math.PI/180));
+      bekle=false;
+      if(d>SINIR){car.v=0;say('Kemer merkez sınırı! Geri dön',3);pano.setPano(gecerli);return}
+      uzak=d;gecerli=pano.getPano();
+    });
+    bak();$('ov').style.display='none';paused=false;
+  }catch(e){$('err').textContent='Street View açılamadı: '+(e.message||e)}
+};
+const fark=(a,b)=>((a-b+540)%360)-180;
+function bak(){pano&&pano.setPov({heading:car.head,pitch:-4})}
+let donus=0;
+function ilerle(dir){
+  const hedef=car.head+(dir<0?180:0);
+  let en=null,m=75;
+  for(const l of pano.getLinks()||[]){if(!l||!l.pano)continue;const f=Math.abs(fark(l.heading,hedef));if(f<m){m=f;en=l}}
+  if(!en){car.v=0;say('Bu yönde yol yok, direksiyonu çevir');return}
+  // direksiyon düzken aracı yolun yönüne hizala
+  if(Math.abs(car.steer)<.15)car.head+=fark(en.heading,hedef);
+  bekle=true;donus=1.5;pano.setPano(en.pano);bak();
+}
+
+function step(dt){
+  for(const k in ped){const p=ped[k],up=k==='c'?.55:5,dn=8;p.v=p.t>p.v?Math.min(p.t,p.v+dn*dt):Math.max(p.t,p.v-up*dt)}
+  if(wp===null){
+    const kd=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+    if(kd)car.steer=Math.max(-1,Math.min(1,car.steer+kd*dt*2));else car.steer*=Math.exp(-4*dt);
+  }
+  const gr=car.gear,dir=gr==='R'?-1:1;
+  const eng=gr==='N'?0:Math.max(0,Math.min(1,(.75-ped.c.v)/.5));
+  let acc=0;
+  const wheel=gr==='N'?0:car.v*3.6*dir/KPK[gr]*1000;
+  const C=eng*1.6,Tc=Math.max(-C,Math.min(C,(car.rpm-wheel)/1000*1.5));
+  if(car.on){
+    const gas=car.rpm>6700?0:ped.g.v;
+    const idle=car.rpm<900?Math.min(easy?1.3:.1,(900-car.rpm)/(easy?150:300)):0;
+    const fr=car.rpm>900?.04+(car.rpm-900)/6100*.2:0;
+    car.rpm+=(gas*.95+idle-fr-Tc)*4000*dt;
+    car.rpm=Math.min(7400,car.rpm);
+    if(car.rpm<450){car.on=false;car.rpm=0;say('Motor stop etti! Debriyaja bas, tekrar çalıştır',3);beep(60,.4)}
+    if(gr!=='N')acc=dir*Tc*FAC[gr];
+  }else{
+    car.rpm=0;
+    if(gr!=='N')acc=-Math.sign(car.v)*eng*3;
+  }
+  car.v+=acc*dt;
+  const res=(.12+car.v*car.v*.0006+ped.b.v*9)*dt;
+  car.v=Math.abs(car.v)<=res?0:car.v-Math.sign(car.v)*res;
+  // yeni fotoğraf yüklenene kadar mesafe biriktirme
+  if(bekle){if((donus-=dt)<=0)bekle=false}
+  const ds=car.v*dt;car.z+=Math.abs(ds);
+  if(Math.abs(car.steer)>.02&&Math.abs(car.v)>.3){car.head=(car.head+car.steer*ds*6+360)%360;bak()}
+  if(pano&&!bekle){yol+=ds;if(Math.abs(yol)>=ADIM){ilerle(Math.sign(yol));yol=.01}}
+}
+
+// Çizim
+function poly(c,p){g.fillStyle=c;g.beginPath();g.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.fill()}
+function disc(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function text(t,x,y,s,c='#fff'){g.fillStyle=c;g.font='700 '+s+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y)}
+function gauge(x,y,r,val,max,label,big,red){
+  disc(x,y,r+3,'#777f8a');disc(x,y,r,'#0c0f14');
+  const a=v=>Math.PI*.75+v/max*Math.PI*1.5;
+  if(red){g.strokeStyle='#e33';g.lineWidth=r*.1;g.beginPath();g.arc(x,y,r*.88,a(red),a(max));g.stroke()}
+  g.strokeStyle='#cfd6df';g.lineWidth=2;
+  for(let i=0;i<=8;i++){const t=a(max*i/8);g.beginPath();g.moveTo(x+Math.cos(t)*r*.76,y+Math.sin(t)*r*.76);g.lineTo(x+Math.cos(t)*r*.93,y+Math.sin(t)*r*.93);g.stroke()}
+  const t=a(Math.min(max,val));g.strokeStyle='#ff7a1a';g.lineWidth=3;g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(t)*r*.8,y+Math.sin(t)*r*.8);g.stroke();
+  disc(x,y,r*.1,'#ddd');text(big,x,y+r*.42,r*.32);text(label,x,y+r*.72,r*.19,'#9aa4b0');
+}
+function cockpit(){
+  const V=L.dash;
+  g.fillStyle='#22262e';g.fillRect(0,V,W,H-V);
+  g.fillStyle='#4a515d';g.fillRect(0,V,W,3);
+  const r=L.gr,kmh=Math.abs(car.v*3.6);
+  gauge(L.gx-r*1.1,L.gy,r,car.rpm/1000,8,'x1000 d/dk',(car.rpm/1000).toFixed(1),6.3);
+  gauge(L.gx+r*1.1,L.gy,r,kmh,200,'km/s',Math.round(kmh),0);
+  disc(L.gx,L.gy-r*.75,r*.3,'#000');text(car.gear,L.gx,L.gy-r*.75,r*.42,'#ffc233');
+  if(!car.on)text('● STOP',L.gx,L.gy+r*1.15,13,'#ff5555');
+  // direksiyon
+  const R=L.R;g.save();g.translate(L.wx,L.wy);g.rotate(car.steer*2);
+  g.strokeStyle='#0b0b0d';g.lineWidth=R*.17;g.beginPath();g.arc(0,0,R*.9,0,7);g.stroke();
+  g.strokeStyle='#555c68';g.lineWidth=2;g.beginPath();g.arc(0,0,R*.9,0,7);g.stroke();
+  g.lineWidth=R*.14;g.strokeStyle='#14161a';for(const a of[0,Math.PI/2,Math.PI]){g.beginPath();g.moveTo(0,0);g.lineTo(Math.cos(a)*R*.86,Math.sin(a)*R*.86);g.stroke()}
+  disc(0,0,R*.27,'#2c313a');g.fillStyle='#ffc233';g.fillRect(-3,-R*.98,6,R*.17);
+  g.restore();
+}
+function hud(){
+  const info=Math.round(car.z)+' m yol  •  merkeze '+Math.round(uzak)+' m';
+  let m=msgT>0?msg:'';
+  const r=car.rpm,n=+car.gear;
+  if(!m&&car.on&&n&&ped.c.v<.3){if(r>4200&&n<5)m='Vites yükselt ▲';else if(r<1100&&n>1&&car.v>1)m='Vites düşür ▼'}
+  for(const [t,y,c] of [[info,70,'#fff'],[m,100,'#ffd76a']]){if(!t)continue;g.font='700 14px system-ui';const w=g.measureText(t).width+20;g.fillStyle='#000b';g.fillRect(W/2-w/2,y-14,w,28);text(t,W/2,y,14,c)}
+}
+let last=0;
+function loop(t){
+  const dt=Math.min(.05,(t-last)/1000||0);last=t;
+  if(!paused&&!document.hidden){step(dt);msgT-=dt}
+  g.clearRect(0,0,W,H);cockpit();hud();
+  for(const [k,id] of [['c','pc'],['b','pb'],['g','pg']])$(id).firstChild.style.height=ped[k].v*100+'%';
+  for(const b of $('sh').children)b.className=b.dataset.g===car.gear?'on':'';
+  $('st').textContent=car.on?'KONTAK KAPAT':'MOTORU ÇALIŞTIR';
+  $('st').style.opacity=car.on?.55:1;
+  if(ac){const on=car.on&&!paused&&!document.hidden;gn.gain.value=on?.05+ped.g.v*.05:0;const hz=25+car.rpm/40;o1.frequency.value=hz;o2.frequency.value=hz*.5}
+  requestAnimationFrame(loop);
+}
+try{$('key').value=localStorage.getItem('gkey')||''}catch(e){}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
