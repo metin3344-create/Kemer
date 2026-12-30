@@ -2,7 +2,8 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<title>Kemer Sürüş</title>
+<title>Kemer Sürüş 3D</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px system-ui,sans-serif}
@@ -22,6 +23,8 @@ button{font:inherit;color:#fff;background:#2b3038;border:1px solid #59616e;borde
 #ov button{display:block;width:100%;padding:12px;margin-top:8px}
 #go{background:#1f8f5f}
 .c,#cv{z-index:1}
+#gl{z-index:0}
+#cv{pointer-events:none}
 #st{background:radial-gradient(circle at 35% 30%,#ff6a55,#a3160c);border:3px solid #c9ced6;border-radius:30px;box-shadow:0 3px 8px #000a;font-size:12px}
 #sh{background:linear-gradient(#23252b,#0c0d10)!important;border:2px solid #8b929c;box-shadow:0 4px 10px #000a}
 #sh button{background:radial-gradient(circle at 35% 30%,#59616d,#171a1f);border-radius:50%;border:2px solid #9aa2ad}
@@ -30,7 +33,7 @@ button{font:inherit;color:#fff;background:#2b3038;border:1px solid #59616e;borde
 </style>
 </head>
 <body>
-<div id="pano" style="position:absolute;left:0;top:0;width:100%;background:#333;z-index:0"></div>
+<canvas id="gl" style="height:50%"></canvas>
 <canvas id="cv" style="pointer-events:none"></canvas>
 <div class="c ped" id="pc"><i></i><span>DEBRİYAJ</span></div>
 <div class="c ped" id="pb"><i></i><span>FREN</span></div>
@@ -39,20 +42,21 @@ button{font:inherit;color:#fff;background:#2b3038;border:1px solid #59616e;borde
 <div class="c" id="wh"></div>
 <button class="c" id="st">MOTORU ÇALIŞTIR</button>
 <button class="c" id="help">?</button>
+<button class="c" id="cam">KAMERA</button>
+<button class="c" id="horn">📯</button>
 <div id="ov"><div>
-<h2 style="margin:0 0 8px">Kemer Sürüş</h2>
-Antalya Kemer merkezde Street View ile gez.
-<p>Google Maps API anahtarın:<br><input id="key" autocomplete="off" style="box-sizing:border-box;width:100%;padding:10px;font:inherit;user-select:text;-webkit-user-select:text"></p>
-<b>Kalkış:</b> Debriyaja bas, motoru çalıştır, 1. vitese tak, gaz ver, debriyajı yavaşça bırak.<br>
-<b>Dönüş:</b> Kavşağa yaklaşınca simidi döneceğin yöne çevirip aracın burnunu o yola doğrult.
-<p id="err" style="color:#ff8a8a"></p>
+<h2 style="margin:0 0 8px">Kemer Sürüş 3D</h2>
+Kemer merkezin sokaklarında serbest sürüş.
+<p><b>Kalkış:</b> Debriyaja bas, motoru çalıştır, 1. vitese tak, gaz ver, debriyajı yavaşça bırak.<br><b>Direksiyon:</b> simidi sağa sola sürükle.</p>
+<p id="err" style="color:#ffd76a"></p>
 <button id="go">BAŞLA</button>
 <button id="easy">Kolay mod: AÇIK (zor stop eder)</button>
+<p style="font-size:11px;opacity:.7">Harita verisi © OpenStreetMap katkıcıları. Bina görünüşleri temsilidir.</p>
 </div></div>
 <script>
 const cv=document.getElementById('cv'),g=cv.getContext('2d'),$=i=>document.getElementById(i);
 let W,H,L,easy=true,paused=true;
-const car={v:0,z:0,head:0,rpm:0,on:false,gear:'N',steer:0,score:0};
+const car={v:0,z:0,px:0,pz:0,head:0,rpm:0,on:false,gear:'N',steer:0,score:0};
 const ped={c:{t:0,v:0},b:{t:0,v:0},g:{t:0,v:0}};
 let msg='',msgT=0;
 const say=(m,t=2.2)=>{msg=m;msgT=t};
@@ -73,10 +77,13 @@ function layout(){
     place('sh',[W-sw-8,cy-sh-10,sw,sh]);
     place('st',[6,L.dash+12,76,58]);
   }
-  $('pano').style.height=L.dash+'px';
+  const vh=Math.round(L.dash)+2;$('gl').style.height=vh+'px';
+  if(ren){ren.setSize(W,vh,false);cam.aspect=W/vh;cam.updateProjectionMatrix()}
   place('wh',[L.wx-L.R,L.wy-L.R,L.R*2,Math.min(L.R*2,H-(L.wy-L.R))]);
   place('help',[W-42,8,34,34]);
+  place('cam',[W-92,48,84,34]);place('horn',[W-52,88,44,40]);
 }
+let ren=null,cam=null,ic=true;
 addEventListener('resize',layout);layout();
 
 
@@ -114,7 +121,9 @@ function start(){
   car.on=true;car.rpm=1100;audio();
 }
 $('st').onpointerdown=e=>{e.preventDefault();start()};
-$('go').onclick=()=>{audio();if(pano){$('ov').style.display='none';paused=false}else load($('key').value.trim())};
+$('go').onclick=()=>{audio();if(hazirMi){$('ov').style.display='none';paused=false}else yukle()};
+$('cam').onpointerdown=e=>{e.preventDefault();ic=!ic};
+$('horn').onpointerdown=e=>{e.preventDefault();audio();beep(415,.35);beep(330,.35)};
 $('help').onclick=()=>{$('ov').style.display='flex';paused=true;$('go').textContent='DEVAM'};
 $('easy').onclick=()=>{easy=!easy;$('easy').textContent=easy?'Kolay mod: AÇIK (zor stop eder)':'Kolay mod: KAPALI (gerçekçi)'};
 
@@ -133,49 +142,122 @@ function beep(hz,t){if(!ac)return;const o=ac.createOscillator(),v=ac.createGain(
 
 // Fizik
 const KPK={1:8,2:15,3:22,4:30,5:38,R:8},FAC={1:3.2,2:2.4,3:1.8,4:1.4,5:1.1,R:3.2};
-// Street View: Kemer merkez
-const MERKEZ={lat:36.5983,lng:30.5603},SINIR=900,ADIM=10;
-let pano=null,gecerli=null,bekle=false,yol=0,uzak=0;
-function load(key){
-  if(!key){$('err').textContent='Önce API anahtarını gir.';return}
-  try{localStorage.setItem('gkey',key)}catch(e){}
-  $('err').textContent='Yükleniyor…';
-  const sc=document.createElement('script');
-  sc.src='https://maps.googleapis.com/maps/api/js?callback=hazir&loading=async&key='+encodeURIComponent(key);
-  sc.onerror=()=>{$('err').textContent='Google Haritalar yüklenemedi. İnterneti kontrol et.';sc.remove()};
-  document.head.appendChild(sc);
+// ---- Kemer 3D dünyası ----
+const LAT=36.5983,LNG=30.5603,R=900,KX=111320*Math.cos(LAT*Math.PI/180),KZ=111320;
+let hazirMi=false,yukleniyor=false,scene,arac,mini,uzak=0;
+const G=40,yolIz=new Map(),binaIz=new Map();
+function ekle(m,x0,z0,x1,z1,o){for(let i=Math.floor(x0/G);i<=Math.floor(x1/G);i++)for(let j=Math.floor(z0/G);j<=Math.floor(z1/G);j++){const k=i+','+j;(m.get(k)||m.set(k,[]).get(k)).push(o)}}
+const al=(m,x,z)=>m.get(Math.floor(x/G)+','+Math.floor(z/G))||[];
+const Q=`[out:json][timeout:25];(way(around:${R},${LAT},${LNG})[highway];way(around:${R},${LAT},${LNG})[building];way(around:${R+600},${LAT},${LNG})[natural=coastline];way(around:${R},${LAT},${LNG})[leisure~"park|garden|pitch"];way(around:${R},${LAT},${LNG})[leisure=swimming_pool];);out geom;`;
+async function veri(){
+  try{const c=localStorage.getItem('kemer-osm1');if(c)return JSON.parse(c)}catch(e){}
+  for(const u of['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter']){
+    try{
+      const ac2=new AbortController(),t=setTimeout(()=>ac2.abort(),30000);
+      const r=await fetch(u+'?data='+encodeURIComponent(Q),{signal:ac2.signal});clearTimeout(t);
+      if(!r.ok)continue;const j=await r.json();
+      if(!j.elements||!j.elements.some(e=>e.tags&&e.tags.highway))continue;
+      try{localStorage.setItem('kemer-osm1',JSON.stringify(j))}catch(e){}
+      return j;
+    }catch(e){}
+  }
+  throw new Error('Harita indirilemedi');
 }
-window.gm_authFailure=()=>{paused=true;$('ov').style.display='flex';$('err').textContent='Anahtar reddedildi. Maps JavaScript API açık mı, faturalandırma ve adres kısıtlaması doğru mu kontrol et, sonra sayfayı yenile.'};
-window.hazir=async()=>{
-  try{
-    const sv=new google.maps.StreetViewService();
-    const {data}=await sv.getPanorama({location:MERKEZ,radius:300,preference:'nearest',sources:['outdoor','google']});
-    pano=new google.maps.StreetViewPanorama($('pano'),{pano:data.location.pano,disableDefaultUI:true,linksControl:false,clickToGo:false,showRoadLabels:true,motionTracking:false,motionTrackingControl:false,scrollwheel:false});
-    gecerli=data.location.pano;
-    pano.addListener('links_changed',()=>{const l=pano.getLinks();if(l&&l.length&&!yol){car.head=l[0].heading;yol=.01;bak()}});
-    pano.addListener('position_changed',()=>{
-      const p=pano.getPosition();if(!p)return;
-      const d=Math.hypot((p.lat()-MERKEZ.lat)*111320,(p.lng()-MERKEZ.lng)*111320*Math.cos(MERKEZ.lat*Math.PI/180));
-      bekle=false;
-      if(d>SINIR){car.v=0;say('Kemer merkez sınırı! Geri dön',3);pano.setPano(gecerli);return}
-      uzak=d;gecerli=pano.getPano();
-    });
-    bak();$('ov').style.display='none';paused=false;
-  }catch(e){$('err').textContent='Street View açılamadı: '+(e.message||e)}
-};
-const fark=(a,b)=>((a-b+540)%360)-180;
-function bak(){pano&&pano.setPov({heading:car.head,pitch:-4})}
-let donus=0;
-function ilerle(dir){
-  const hedef=car.head+(dir<0?180:0);
-  let en=null,m=75;
-  for(const l of pano.getLinks()||[]){if(!l||!l.pano)continue;const f=Math.abs(fark(l.heading,hedef));if(f<m){m=f;en=l}}
-  if(!en){car.v=0;say('Bu yönde yol yok, direksiyonu çevir');return}
-  // direksiyon düzken aracı yolun yönüne hizala
-  if(Math.abs(car.steer)<.15)car.head+=fark(en.heading,hedef);
-  bekle=true;donus=1.5;pano.setPano(en.pano);bak();
+async function yukle(){
+  if(yukleniyor)return;
+  if(!window.THREE){$('err').textContent='3D kütüphanesi yüklenemedi. İnterneti kontrol edip sayfayı yenile.';return}
+  yukleniyor=true;$('err').textContent='Kemer haritası indiriliyor, ilk sefer biraz sürebilir…';
+  try{kur(await veri());hazirMi=true;layout();$('ov').style.display='none';paused=false;$('err').textContent='';$('go').textContent='DEVAM'}
+  catch(e){$('err').textContent=(e.message||e)+'. Biraz bekleyip BAŞLA\'ya tekrar bas.'}
+  yukleniyor=false;
 }
-
+const rast=n=>{const x=Math.sin(n*127.1)*43758.5453;return x-Math.floor(x)};
+function ag(pos,col,uv){const q=new THREE.BufferGeometry();q.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));q.setAttribute('color',new THREE.Float32BufferAttribute(col,3));if(uv)q.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));q.computeVertexNormals();return q}
+function kur(j){
+  ren=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio||1,1.5));
+  scene=new THREE.Scene();scene.background=new THREE.Color('#8cc8f2');scene.fog=new THREE.Fog('#bcdcf2',220,900);
+  cam=new THREE.PerspectiveCamera(68,1,.5,3000);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x8a7a60,.85));const gun=new THREE.DirectionalLight(0xfff1d6,.55);gun.position.set(300,500,200);scene.add(gun);
+  const duz=(w,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshLambertMaterial({color:c}));m.rotation.x=-Math.PI/2;m.position.set(x,y,z);scene.add(m)};
+  duz(6000,6000,'#c3b48e',0,-.15,0);
+  const yol=[],yc=[],yesil=[],ycc=[],duvar=[],dc=[],duv=[],cati=[],cc=[],deniz=[],dnc=[],agacYer=[],haritaYol=[],haritaDeniz=[];
+  const xz=e=>e.geometry.map(p=>[(p.lon-LNG)*KX,-(p.lat-LAT)*KZ]);
+  const renk=h=>new THREE.Color(h);
+  const tri=(P,C,c,...v)=>{for(const p of v){P.push(...p);C.push(c.r,c.g,c.b)}};
+  const dortgen=(P,C,c,a,b,d,e)=>tri(P,C,c,a,b,d,a,d,e);
+  const alan=(P,C,c,pts,y)=>{const v=pts.map(p=>new THREE.Vector2(p[0],p[1]));for(const f of THREE.ShapeUtils.triangulateShape(v,[])){const[a,b,d]=f.map(i=>[pts[i][0],y,pts[i][1]]);
+    if((b[2]-a[2])*(d[0]-a[0])-(b[0]-a[0])*(d[2]-a[2])>0)tri(P,C,c,a,b,d);else tri(P,C,c,a,d,b)}};
+  const DUVAR=['#f4ede0','#ffffff','#f2d7b0','#e9c0a4','#d9e4ea','#f6e3a1'],CATI=['#b4532f','#a2452a','#c2683c','#8d8d8d','#e8e4da'];
+  let n=0;
+  for(const e of j.elements){
+    if(!e.geometry||e.geometry.length<2)continue;const t=e.tags||{},p=xz(e);n++;
+    if(t.building){
+      const q=p.slice();if(q.length>3&&Math.hypot(q[0][0]-q[q.length-1][0],q[0][1]-q[q.length-1][1])<.1)q.pop();if(q.length<3)continue;
+      let a=0;q.forEach((v,i)=>{const w=q[(i+1)%q.length];a+=v[0]*w[1]-w[0]*v[1]});if(a<0)q.reverse();
+      const h=Math.min(30,(+t['building:levels']||2+Math.floor(rast(e.id%9973)*3))*3),dr=renk(DUVAR[e.id%DUVAR.length]);
+      q.forEach((v,i)=>{const w=q[(i+1)%q.length],u=Math.max(1,Math.round(Math.hypot(w[0]-v[0],w[1]-v[1])/3)),k=h/3;
+        dortgen(duvar,dc,dr,[v[0],0,v[1]],[v[0],h,v[1]],[w[0],h,w[1]],[w[0],0,w[1]]);duv.push(0,0,0,k,u,k,0,0,u,k,u,0)});
+      alan(cati,cc,renk(CATI[(e.id>>2)%CATI.length]),q,h);
+      const xs=q.map(v=>v[0]),zs=q.map(v=>v[1]);ekle(binaIz,Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs),q);
+    }else if(t.highway){
+      if(t.area==='yes')continue;
+      const arabasiz=/footway|path|steps|pedestrian|cycleway|corridor|platform|proposed|construction/.test(t.highway);
+      const w=arabasiz?2.4:/primary|trunk|secondary/.test(t.highway)?11:/tertiary/.test(t.highway)?9:/service|track/.test(t.highway)?4.5:7;
+      const c=renk(arabasiz?'#d9c9a8':'#4a4d53'),y=arabasiz?.01:.04+w*.002;
+      for(let i=0;i<p.length-1;i++){
+        const[a,b]=[p[i],p[i+1]];let dx=b[0]-a[0],dz=b[1]-a[1];const l=Math.hypot(dx,dz);if(l<.1)continue;dx/=l;dz/=l;
+        const nx=-dz*w/2,nz=dx*w/2,ex=dx*w*.35,ez=dz*w*.35;
+        dortgen(yol,yc,c,[a[0]-ex+nx,y,a[1]-ez+nz],[b[0]+ex+nx,y,b[1]+ez+nz],[b[0]+ex-nx,y,b[1]+ez-nz],[a[0]-ex-nx,y,a[1]-ez-nz]);
+        if(!arabasiz){
+          const s={a,b,w,dx,dz,l};ekle(yolIz,Math.min(a[0],b[0])-w,Math.min(a[1],b[1])-w,Math.max(a[0],b[0])+w,Math.max(a[1],b[1])+w,s);haritaYol.push(s);
+          for(let d=3;d+3<l;d+=8)if(w>5){const X=a[0]+dx*d,Z=a[1]+dz*d,o=.1,Y=.075;dortgen(yol,yc,renk('#f1ead0'),[X-dz*o,Y,Z+dx*o],[X+dx*3-dz*o,Y,Z+dz*3+dx*o],[X+dx*3+dz*o,Y,Z+dz*3-dx*o],[X+dz*o,Y,Z-dx*o])}
+          if(w>5)for(let d=9;d<l;d+=26){const sg=(Math.floor(d/26)%2)*2-1;agacYer.push([a[0]+dx*d-dz*sg*(w/2+1.4),a[1]+dz*d+dx*sg*(w/2+1.4)])}
+        }
+      }
+    }else if(t.natural==='coastline'){
+      // Kemer'de deniz doğuda: kıyıdan doğuya doğru doldur
+      for(let i=0;i<p.length-1;i++){const[a,b]=[p[i],p[i+1]];const q=[[a[0],-.05,a[1]],[3000,-.05,a[1]],[3000,-.05,b[1]],[b[0],-.05,b[1]]];
+        const c=renk('#1c86c4');if(b[1]<a[1])dortgen(deniz,dnc,c,q[0],q[1],q[2],q[3]);else dortgen(deniz,dnc,c,q[3],q[2],q[1],q[0]);haritaDeniz.push([a,b])}
+    }else if(t.leisure){
+      if(p.length>3)alan(yesil,ycc,renk(t.leisure==='swimming_pool'?'#35c3e8':'#5c9a45'),p.slice(0,-1),t.leisure==='swimming_pool'?.03:-.02);
+    }
+  }
+  const mat=o=>new THREE.MeshLambertMaterial(Object.assign({vertexColors:true,side:THREE.DoubleSide},o));
+  // pencere dokusu
+  const pc=document.createElement('canvas');pc.width=pc.height=64;const x=pc.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,64,64);x.fillStyle='#8a6a4a';x.fillRect(14,12,36,38);x.fillStyle='#5f86a8';x.fillRect(17,15,30,32);x.fillStyle='#fff';x.fillRect(31,15,2,32);x.fillStyle='#bbb';x.fillRect(10,50,44,4);
+  const dk=new THREE.CanvasTexture(pc);dk.wrapS=dk.wrapT=THREE.RepeatWrapping;
+  scene.add(new THREE.Mesh(ag(duvar,dc,duv),mat({map:dk})));
+  for(const[P,C]of[[cati,cc],[yol,yc],[yesil,ycc],[deniz,dnc]])if(P.length)scene.add(new THREE.Mesh(ag(P,C),mat()));
+  // palmiyeler (binanın içine denk gelenleri atla)
+  const agac=agacYer.filter(v=>!binada(v[0],v[1])&&!yolda(v[0],v[1])).slice(0,700);
+  const govde=new THREE.CylinderGeometry(.16,.28,5,6);govde.translate(0,2.5,0);
+  const yaprak=new THREE.ConeGeometry(2.1,1.3,7,1,true);yaprak.translate(0,5.2,0);
+  const gm=new THREE.InstancedMesh(govde,new THREE.MeshLambertMaterial({color:'#8b6a45'}),agac.length||1),ym=new THREE.InstancedMesh(yaprak,new THREE.MeshLambertMaterial({color:'#2f8a3c',side:THREE.DoubleSide}),agac.length||1),M=new THREE.Matrix4();
+  agac.forEach((v,i)=>{M.makeTranslation(v[0],0,v[1]);gm.setMatrixAt(i,M);ym.setMatrixAt(i,M)});gm.count=ym.count=agac.length;scene.add(gm,ym);
+  // Toroslar (batıda)
+  for(let i=0;i<26;i++){const h=180+rast(i)*260,m=new THREE.Mesh(new THREE.ConeGeometry(260+rast(i+40)*200,h,7),new THREE.MeshLambertMaterial({color:i%2?'#5f7d5a':'#7a8c82',flatShading:true}));m.position.set(-1350-rast(i+9)*350,h/2-10,-1800+i*145);scene.add(m)}
+  // araba (dış kamera)
+  arac=new THREE.Group();
+  const kutu=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);arac.add(m)};
+  kutu(1.85,.55,4.1,'#c4141f',0,.68,0);kutu(1.65,.55,2,'#c4141f',0,1.2,.35);kutu(1.68,.34,1.8,'#1c2b3a',0,1.23,.35);kutu(1.7,.12,.3,'#111',0,1.02,2.0);
+  for(const sx of[-.92,.92])for(const sz of[-1.35,1.35])kutu(.28,.7,.7,'#111',sx,.36,sz);
+  for(const sx of[-.6,.6]){kutu(.4,.18,.06,'#ff3b30',sx,.75,2.07);kutu(.4,.18,.06,'#fff6c2',sx,.75,-2.07)}
+  scene.add(arac);
+  // başlangıç: merkeze en yakın araç yolu
+  let en=null,m=1e9;for(const s of haritaYol){const d=Math.hypot((s.a[0]+s.b[0])/2,(s.a[1]+s.b[1])/2);if(d<m&&s.l>8){m=d;en=s}}
+  if(en){car.px=(en.a[0]+en.b[0])/2;car.pz=(en.a[1]+en.b[1])/2;car.head=Math.atan2(en.dx,-en.dz)}
+  // mini harita
+  mini=document.createElement('canvas');mini.width=mini.height=600;const h=mini.getContext('2d'),S=600/(2*R);
+  h.fillStyle='#e9e2cf';h.fillRect(0,0,600,600);h.fillStyle='#4aa3d8';
+  for(const[a,b]of haritaDeniz){h.beginPath();h.moveTo((a[0]+R)*S,(a[1]+R)*S);h.lineTo(900,(a[1]+R)*S);h.lineTo(900,(b[1]+R)*S);h.lineTo((b[0]+R)*S,(b[1]+R)*S);h.fill()}
+  h.strokeStyle='#555';h.lineCap='round';for(const s of haritaYol){h.lineWidth=Math.max(2,s.w*S);h.beginPath();h.moveTo((s.a[0]+R)*S,(s.a[1]+R)*S);h.lineTo((s.b[0]+R)*S,(s.b[1]+R)*S);h.stroke()}
+}
+function binada(x,z){for(const q of al(binaIz,x,z)){let ic2=false;for(let i=0,k=q.length-1;i<q.length;k=i++){const a=q[i],b=q[k];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])ic2=!ic2}if(ic2)return true}return false}
+const yolda=(x,z)=>al(yolIz,x,z).some(s=>{const t=Math.max(0,Math.min(s.l,(x-s.a[0])*s.dx+(z-s.a[1])*s.dz));return Math.hypot(x-s.a[0]-s.dx*t,z-s.a[1]-s.dz*t)<s.w/2+1});
+// gövdenin ön, arka ve köşeleri
+const carpar=(x,z,h)=>{const fx=Math.sin(h),fz=-Math.cos(h);return[[2,.85],[2,-.85],[-2,.85],[-2,-.85],[0,.9],[0,-.9]].some(([f,y])=>binada(x+fx*f-fz*y,z+fz*f+fx*y))};
+let vur=0;
 function step(dt){
   for(const k in ped){const p=ped[k],up=k==='c'?.55:5,dn=8;p.v=p.t>p.v?Math.min(p.t,p.v+dn*dt):Math.max(p.t,p.v-up*dt)}
   if(wp===null){
@@ -200,13 +282,34 @@ function step(dt){
     if(gr!=='N')acc=-Math.sign(car.v)*eng*3;
   }
   car.v+=acc*dt;
-  const res=(.12+car.v*car.v*.0006+ped.b.v*9)*dt;
+  const off=hazirMi&&!yolda(car.px,car.pz);
+  const res=(.12+car.v*car.v*.0006+ped.b.v*9+(off?.8:0))*dt;
   car.v=Math.abs(car.v)<=res?0:car.v-Math.sign(car.v)*res;
-  // yeni fotoğraf yüklenene kadar mesafe biriktirme
-  if(bekle){if((donus-=dt)<=0)bekle=false}
-  const ds=car.v*dt;car.z+=Math.abs(ds);
-  if(Math.abs(car.steer)>.02&&Math.abs(car.v)>.3){car.head=(car.head+car.steer*ds*6+360)%360;bak()}
-  if(pano&&!bekle){yol+=ds;if(Math.abs(yol)>=ADIM){ilerle(Math.sign(yol));yol=.01}}
+  const ds=car.v*dt;car.z+=Math.abs(ds);vur-=dt;
+  const h=car.head+Math.tan(car.steer*.6)*ds/2.7/(1+Math.abs(car.v)*.09),x=car.px+Math.sin(h)*ds,z=car.pz-Math.cos(h)*ds;
+  const d=Math.hypot(x,z);
+  if(d>R){car.v=0;say('Kemer merkez sınırı! Geri dön',3)}
+  else if(carpar(x,z,h)&&!carpar(car.px,car.pz,car.head)){
+    if(Math.abs(car.v)>3&&vur<=0){say('ÇARPTIN!');beep(50,.4);navigator.vibrate&&navigator.vibrate(200);vur=1}
+    car.v=-car.v*.15;
+  }else{car.head=h;car.px=x;car.pz=z}
+  uzak=Math.hypot(car.px,car.pz);
+}
+function sahne(){
+  if(!hazirMi)return;
+  const fx=Math.sin(car.head),fz=-Math.cos(car.head);
+  arac.position.set(car.px,0,car.pz);arac.rotation.y=-car.head;arac.visible=!ic;
+  if(ic){cam.position.set(car.px+fx*.2,1.55,car.pz+fz*.2);cam.lookAt(car.px+fx*20,1.1,car.pz+fz*20)}
+  else{let k=9;while(k>3&&binada(car.px-fx*k,car.pz-fz*k))k-=1;cam.position.set(car.px-fx*k,3.6+(9-k)*.5,car.pz-fz*k);cam.lookAt(car.px+fx*6,1,car.pz+fz*6)}
+  ren.render(scene,cam);
+}
+function harita(){
+  if(!mini)return;
+  const n=Math.min(104,W*.27),x=8,y=8,S=600/(2*R),sw=260*S;
+  g.save();g.beginPath();g.arc(x+n/2,y+n/2,n/2,0,7);g.clip();g.fillStyle='#e9e2cf';g.fillRect(x,y,n,n);
+  g.drawImage(mini,(car.px+R)*S-sw/2,(car.pz+R)*S-sw/2,sw,sw,x,y,n,n);
+  g.translate(x+n/2,y+n/2);g.rotate(car.head);poly('#e5232f',[0,-8,6,7,0,3,-6,7]);g.restore();
+  g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.arc(x+n/2,y+n/2,n/2,0,7);g.stroke();
 }
 
 // Çizim
@@ -223,7 +326,8 @@ function gauge(x,y,r,val,max,label,big,red){
   disc(x,y,r*.13,'#c9ced6');text(big,x,y+r*.42,r*.32);text(label,x,y+r*.72,r*.19,'#9aa4b0');
 }
 function cockpit(){
-  const V=L.dash,B=V-18; // alttaki şerit Google yazıları için açık kalır
+  const V=L.dash,B=V;
+  if(ic){
   // kaput
   const hh=Math.min(H*.075,58);
   g.fillStyle=grad(0,B-hh,0,B,'#e0424a','#a51620','#4d070c');
@@ -242,6 +346,7 @@ function cockpit(){
   g.fillStyle='#0a0a0c';g.fillRect(W/2-3,0,6,my);g.beginPath();g.roundRect?g.roundRect(mx-4,my-4,mw+8,36,12):g.rect(mx-4,my-4,mw+8,36);g.fill();
   g.fillStyle=grad(0,my,0,my+28,'#a8c4d8','#4d6270');g.fillRect(mx+2,my,mw-4,28);
   poly('#3f454d',[W/2-mw*.1,my+10,W/2+mw*.1,my+10,W/2+mw*.38,my+28,W/2-mw*.38,my+28]);
+  }
   // torpido
   g.fillStyle=grad(0,V,0,H,'#3a3e46','#1c1f25','#0d0f13');g.fillRect(0,V,W,H-V);
   g.fillStyle=grad(0,V,0,V+10,'#6a717d','#24272e');g.fillRect(0,V,W,9);
@@ -265,17 +370,18 @@ function cockpit(){
   g.restore();
 }
 function hud(){
-  const info=Math.round(car.z)+' m yol  •  merkeze '+Math.round(uzak)+' m';
+  const info=(car.z/1000).toFixed(2)+' km';
   let m=msgT>0?msg:'';
   const r=car.rpm,n=+car.gear;
   if(!m&&car.on&&n&&ped.c.v<.3){if(r>4200&&n<5)m='Vites yükselt ▲';else if(r<1100&&n>1&&car.v>1)m='Vites düşür ▼'}
-  for(const [t,y,c] of [[info,70,'#fff'],[m,100,'#ffd76a']]){if(!t)continue;g.font='700 14px system-ui';const w=g.measureText(t).width+20;g.fillStyle='#000b';g.fillRect(W/2-w/2,y-14,w,28);text(t,W/2,y,14,c)}
+  for(const [t,y,c] of [[info,H*.03+52,'#fff'],[m,Math.max(132,H*.03+84),'#ffd76a']]){if(!t)continue;g.font='700 14px system-ui';const w=g.measureText(t).width+20;g.fillStyle='#000b';g.fillRect(W/2-w/2,y-14,w,28);text(t,W/2,y,14,c)}
 }
 let last=0;
 function loop(t){
   const dt=Math.min(.05,(t-last)/1000||0);last=t;
   if(!paused&&!document.hidden){step(dt);msgT-=dt}
-  g.clearRect(0,0,W,H);cockpit();hud();
+  sahne();g.clearRect(0,0,W,H);cockpit();harita();hud();
+  g.font='10px system-ui';g.textAlign='right';g.fillStyle='#fff';g.fillText('© OpenStreetMap',W-6,L.dash-6);
   for(const [k,id] of [['c','pc'],['b','pb'],['g','pg']])$(id).firstChild.style.height=ped[k].v*100+'%';
   for(const b of $('sh').children)b.className=b.dataset.g===car.gear?'on':'';
   $('st').textContent=car.on?'KONTAK KAPAT':'MOTORU ÇALIŞTIR';
@@ -283,7 +389,6 @@ function loop(t){
   if(ac){const on=car.on&&!paused&&!document.hidden;gn.gain.value=on?.05+ped.g.v*.05:0;const hz=25+car.rpm/40;o1.frequency.value=hz;o2.frequency.value=hz*.5}
   requestAnimationFrame(loop);
 }
-try{$('key').value=localStorage.getItem('gkey')||''}catch(e){}
 requestAnimationFrame(loop);
 </script>
 </body>
